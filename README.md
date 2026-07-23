@@ -11,6 +11,12 @@ validation rules are looked up in registries, so a different schema produces a
 different form with no code change, and a new field type or rule is a single
 entry in a lookup table.
 
+The demo app also ships:
+
+- **Light/dark theme toggle** — top-right of the page, remembers your choice.
+- **A playground** — paste or edit any schema and watch the form redraw as you
+  type; your edits are saved locally and survive a refresh.
+
 ## Run it
 
 ```bash
@@ -21,20 +27,50 @@ npm run build
 ```
 
 The demo renders **two different schemas side by side** from the same
-component, and below them a **playground** where you can paste or edit any
-schema — including the one from the brief — and watch the form redraw as you
-type.
+component, and below them the **playground**.
 
-## How schema-drivenness is enforced
+## Architecture
 
-Three registries and one loop. Nothing branches on a field's *name*, anywhere.
+Rendering and validation both walk the same idea: look up behaviour by
+`field.type`, never branch on `field.name`. Two registries, no exceptions.
+
+```mermaid
+flowchart TD
+    Schema["JSON schema<br/>{ fields: [...] }"]
+
+    subgraph Render["Rendering (React)"]
+        App["App.jsx<br/>demo shell, theme toggle, playground"]
+        DynamicForm["DynamicForm.jsx<br/>state: values · errors · touched · submitAttempted"]
+        Field["Field.jsx<br/>label · help · error · layout"]
+        Controls["controls.jsx<br/>one control per type"]
+    end
+
+    subgraph Core["Validation core (no React — runs in Node too)"]
+        FieldTypes["fieldTypes.js<br/>registry: coerce · isEmpty · compare · layout"]
+        Validation["validation.js<br/>rules: required · min/max · pattern · equalsField ..."]
+    end
+
+    Schema --> App --> DynamicForm
+    DynamicForm -->|one per field| Field --> Controls
+    Field -->|looks up type| FieldTypes
+    DynamicForm -->|revalidate on change/blur/submit| Validation
+    Validation -->|type-aware compare, isEmpty| FieldTypes
+    DynamicForm -->|onSubmit values| Consumer["caller's onSubmit(values)"]
+
+    style Core fill:#00000010,stroke:#8884
+    style Render fill:#00000005,stroke:#8884
+```
+
+**Why it stays schema-driven:**
 
 | Layer | File | Responsibility |
 | --- | --- | --- |
 | Field types | `src/lib/fieldTypes.js` | Empty value, coercion, emptiness, comparison, implicit rules, layout |
 | Rules | `src/lib/validation.js` | One pure function per rule, run when its key exists on the field |
 | Controls | `src/components/controls.jsx` | One component per type, all with identical props |
-| Renderer | `src/components/DynamicForm.jsx` | Walks `schema.fields`, looks each field up, holds state |
+| Field wrapper | `src/components/Field.jsx` | Label/help/error chrome, branches on *layout* (stacked/inline/group), never on name |
+| Renderer | `src/components/DynamicForm.jsx` | Walks `schema.fields`, looks each field up, owns form state |
+| Demo shell | `src/App.jsx` | Two schema panels, the playground, the theme toggle |
 
 `DynamicForm` never asks *which* field it is rendering — only what type it is:
 
@@ -44,8 +80,15 @@ Three registries and one loop. Nothing branches on a field's *name*, anywhere.
 ))}
 ```
 
-The validation core imports no React. It runs unchanged in Node — which is how
-the tests exercise it — and could run on a server against the same schema.
+The validation core (`fieldTypes.js` + `validation.js`) imports no React. It
+runs unchanged in Node — which is how the tests exercise it — and could run on
+a server against the same schema to double-check a submission.
+
+**Theme is a styling concern, not a component concern.** Every color in
+`styles.css` is a custom property on `:root`; `:root[data-theme='dark']`
+overrides them. `App.jsx`'s `ThemeToggle` only ever flips
+`document.documentElement.dataset.theme` and writes the choice to
+`localStorage` — no component branches on theme.
 
 ## Schema reference
 
@@ -160,7 +203,8 @@ src/
     fieldTypes.js     field type registry (no React)
     validation.js     rules, validateField, validateForm (no React)
   schemas/index.js    the two demo schemas and the brief's example
-  App.jsx             demo: two schemas side by side, plus the playground
+  App.jsx             demo: two schemas side by side, theme toggle, playground
+  styles.css          all color as CSS custom properties (light + dark theme)
 tests/
   validation.test.js
 ```

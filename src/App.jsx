@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import DynamicForm from './components/DynamicForm.jsx';
 import {
   applicationSchema,
@@ -9,6 +9,41 @@ import { fieldTypes } from './lib/fieldTypes.js';
 import { RULE_ORDER } from './lib/validation.js';
 
 const pretty = (value) => JSON.stringify(value, null, 2);
+
+const THEME_KEY = 'dynamic-form-builder:theme';
+
+function getInitialTheme() {
+  const stored = localStorage.getItem(THEME_KEY);
+  if (stored === 'light' || stored === 'dark') return stored;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
+
+  const isDark = theme === 'dark';
+
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+      aria-label={`Switch to ${isDark ? 'light' : 'dark'} theme`}
+    >
+      <span className="theme-toggle__icon" aria-hidden="true">
+        {isDark ? '☀' : '☾'}
+      </span>
+      {isDark ? 'Light' : 'Dark'}
+    </button>
+  );
+}
 
 function SchemaPanel({ schema }) {
   const [submission, setSubmission] = useState(null);
@@ -42,9 +77,17 @@ function SchemaPanel({ schema }) {
   );
 }
 
+const PLAYGROUND_KEY = 'dynamic-form-builder:playground-schema';
+
 function Playground() {
-  const [text, setText] = useState(pretty(briefExampleSchema));
+  const [text, setText] = useState(
+    () => localStorage.getItem(PLAYGROUND_KEY) ?? pretty(briefExampleSchema),
+  );
   const [submission, setSubmission] = useState(null);
+
+  useEffect(() => {
+    localStorage.setItem(PLAYGROUND_KEY, text);
+  }, [text]);
 
   const { schema, error } = useMemo(() => {
     try {
@@ -61,10 +104,20 @@ function Playground() {
   return (
     <section className="playground">
       <div className="playground__editor">
-        <label htmlFor="schema-input">Edit the schema</label>
+        <div className="playground__editor-head">
+          <label htmlFor="schema-input">Edit the schema</label>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => setText(pretty(briefExampleSchema))}
+          >
+            Reset to example
+          </button>
+        </div>
         <p className="help">
-          This is the schema from the brief. Change it and the form redraws —
-          nothing here knows what an email or a role is.
+          Your edits are saved locally and survive a refresh. Change the
+          schema and the form redraws — nothing here knows what an email or a
+          role is.
         </p>
         <textarea
           id="schema-input"
@@ -104,6 +157,7 @@ export default function App() {
   return (
     <div className="page">
       <header className="masthead">
+        <ThemeToggle />
         <p className="eyebrow">JSON-schema-driven form builder</p>
         <h1>
           One component.
